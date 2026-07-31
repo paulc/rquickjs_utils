@@ -6,13 +6,22 @@ use rquickjs_utils::repl::repl_rl;
 use rquickjs_utils::run::{call_fn, get_script, run_module, run_script, set_resolve_promise};
 use rquickjs_utils::utils::{json_to_value, log_v, register_fns};
 
+#[cfg(feature = "mqtt")]
+use rquickjs_utils::channel::{register_mpsc_rx, register_mpsc_rx_cb, register_mpsc_tx};
+#[cfg(feature = "mqtt")]
+use rquickjs_utils::mqtt_task::{MqttConfig, MqttTask};
+#[cfg(feature = "mqtt")]
+use rquickjs_utils::mqtt_types::{register_mqtt, MqttCommand, MqttEvent};
+#[cfg(feature = "mqtt")]
+use tokio::sync::mpsc;
+
 use argh::FromArgs;
 
 use rquickjs::{AsyncContext, AsyncRuntime};
 
 use tokio::signal::ctrl_c;
 
-#[derive(FromArgs)]
+#[derive(FromArgs, Clone)]
 /// CLI Args
 struct CliArgs {
     #[argh(option)]
@@ -33,9 +42,64 @@ struct CliArgs {
     #[argh(switch)]
     /// resolve top-level promises in repp
     resolve_promise: bool,
+
+    // Optional mqtt args
+    #[cfg(feature = "mqtt")]
+    #[argh(switch)]
+    /// enable MQTT
+    mqtt: bool,
+    #[cfg(feature = "mqtt")]
+    #[argh(option, default = "\"127.0.0.1\".into()")]
+    /// mqtt broker address (default: 127.0.0.1)
+    address: String,
+    #[cfg(feature = "mqtt")]
+    #[argh(option, default = "1883")]
+    /// mqtt broker port (default: 1883)
+    port: u16,
+    #[cfg(feature = "mqtt")]
+    #[argh(option)]
+    /// mqtt username
+    username: Option<String>,
+    #[cfg(feature = "mqtt")]
+    #[argh(option)]
+    /// mqtt password
+    password: Option<String>,
+    #[cfg(feature = "mqtt")]
+    #[argh(option)]
+    /// mqtt client-id
+    client_id: Option<String>,
+    #[cfg(feature = "mqtt")]
+    #[argh(switch)]
+    /// use callback mqtt_rx api (mqtt_rx_cb)
+    cb: bool,
 }
 
 static USER_EXIT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(feature = "mqtt")]
+async fn start_mqtt(
+    args: CliArgs,
+) -> anyhow::Result<(
+    mpsc::UnboundedSender<MqttCommand>,
+    mpsc::UnboundedReceiver<MqttEvent>,
+)> {
+    // Create MQTT configuration
+    let config = MqttConfig {
+        broker_addr: args.address,
+        broker_port: args.port,
+        client_id: args
+            .client_id
+            .unwrap_or(format!("mqtt_client_{}", uuid::Uuid::new_v4())),
+        username: args.username,
+        password: args.password,
+        ..Default::default()
+    };
+    // Start the MQTT task and return Sender/Receiver
+    MqttTask::new(config)
+        .start()
+        .await
+        .map_err(|e| anyhow::anyhow!("MqttTask: {e}"))
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -55,6 +119,14 @@ async fn main() -> anyhow::Result<()> {
         USER_EXIT.store(true, Ordering::Relaxed);
     });
 
+    // Start MQTT connection if mqtt feature & cli option enabled
+    #[cfg(feature = "mqtt")]
+    let mqtt_chans = if args.mqtt {
+        Some(start_mqtt(args.clone()).await?)
+    } else {
+        None
+    };
+
     let rt = AsyncRuntime::new()?;
     let ctx = AsyncContext::full(&rt).await?;
 
@@ -67,6 +139,19 @@ async fn main() -> anyhow::Result<()> {
         register_fns(&ctx)?;
         register_date(&ctx)?;
         register_fetch(&ctx)?;
+        #[cfg(feature = "mqtt")]
+        {
+            // Register MQTT objects if cli option enabled
+            if let Some((command_tx, event_rx)) = mqtt_chans {
+                register_mqtt(&ctx)?;
+                register_mpsc_tx(ctx.clone(), command_tx, "mqtt_tx")?;
+                if args.cb {
+                    register_mpsc_rx_cb(ctx.clone(), event_rx, "mqtt_rx_cb")?;
+                } else {
+                    register_mpsc_rx(ctx.clone(), event_rx, "mqtt_rx")?;
+                }
+            }
+        }
 
         set_resolve_promise(&ctx, args.resolve_promise)?;
 

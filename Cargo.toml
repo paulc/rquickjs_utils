@@ -1,13 +1,23 @@
 [package]
 name = "rquickjs_utils"
-version = "0.2.6"
+version = "0.3.0"
 edition = "2024"
+
+[features]
+mqtt = ["rumqttc","serde","tracing","tracing-subscriber","uuid","js"]
+js = [] # For mqtt_types
 
 [dependencies]
 anyhow = { version = "1.0.100", default-features = false }
 argh = "0.1.14"
 chrono = "0.4.43"
 reqwest = "0.13.2"
-rquickjs = { version = "0.12.0", features = ["futures", "macro", "loader", "dyn-load", "rust-alloc"] }
 rustyline = "17.0.2"
 tokio = { version = "1.48.0", features = ["full"] }
+rquickjs = { version = "0.12.0", features = ["futures", "macro", "loader", "dyn-load", "rust-alloc"] }
+
+rumqttc = { optional = true, version = "0.25.1", features = ["url"] }
+serde = { optional = true, version = "1.0.229" }
+tracing = { optional = true, version ="0.1.44" }
+tracing-subscriber = { optional = true, version ="0.3.23" }
+uuid = { optional = true, version = "1.24.0", features = ["v4"] }

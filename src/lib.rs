@@ -1,6 +1,10 @@
 pub mod channel;
 pub mod date;
 pub mod fetch;
+#[cfg(feature = "mqtt")]
+pub mod mqtt_task;
+#[cfg(feature = "mqtt")]
+pub mod mqtt_types;
 pub mod repl;
 pub mod run;
 pub mod utils;
