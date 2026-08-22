@@ -62,7 +62,7 @@ pub fn print_json<'js>(ctx: Ctx<'js>, args: Rest<Value<'js>>) -> rquickjs::Resul
 
 /// Read line from stdin (blocking)
 #[rquickjs::function]
-pub async fn readline<'js>(
+pub fn readline<'js>(
     _ctx: Ctx<'js>,
     prompt: Opt<String>,
 ) -> rquickjs::Result<Option<String>> {
