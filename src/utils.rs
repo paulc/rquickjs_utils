@@ -13,6 +13,7 @@ use rquickjs::{
 /// Register useful QJS functions
 pub fn register_fns(ctx: &Ctx<'_>) -> anyhow::Result<()> {
     ctx.globals().set("__debug", js_debug)?;
+    ctx.globals().set("__print", js_print)?;
     ctx.globals().set("__print_json", js_print_json)?;
     ctx.globals().set("__readline", js_readline)?;
     ctx.globals().set("__readline_async", js_readline_async)?;
@@ -43,6 +44,14 @@ pub fn register_fns(ctx: &Ctx<'_>) -> anyhow::Result<()> {
 #[rquickjs::function]
 fn debug(v: Value<'_>) {
     eprintln!("{:?}", v);
+}
+
+/// Print JS String
+#[rquickjs::function]
+pub fn print(s: String) -> rquickjs::Result<()> {
+    print!("{}", s);
+    std::io::stdout().flush()?;
+    Ok(())
 }
 
 /// Print JS Values as JSON
