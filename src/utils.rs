@@ -1,10 +1,11 @@
 use std::borrow::Cow;
+use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
 
 use tokio::time::Duration;
 
 use rquickjs::{
-    function::{Rest, This},
+    function::{Opt, Rest, This},
     promise::PromiseState,
     Ctx, Exception, Function, Object, Type, Value,
 };
@@ -13,6 +14,8 @@ use rquickjs::{
 pub fn register_fns(ctx: &Ctx<'_>) -> anyhow::Result<()> {
     ctx.globals().set("__debug", js_debug)?;
     ctx.globals().set("__print_json", js_print_json)?;
+    ctx.globals().set("__readline", js_readline)?;
+    ctx.globals().set("__readline_async", js_readline_async)?;
     ctx.globals().set("__sleep", js_sleep)?;
     ctx.globals().set("__globals", js_globals)?;
     ctx.globals().set("__to_buffer", js_to_buffer)?;
@@ -39,7 +42,7 @@ pub fn register_fns(ctx: &Ctx<'_>) -> anyhow::Result<()> {
 /// Debug JS Value
 #[rquickjs::function]
 fn debug(v: Value<'_>) {
-    println!("{:?}", v);
+    eprintln!("{:?}", v);
 }
 
 /// Print JS Values as JSON
@@ -53,8 +56,52 @@ pub fn print_json<'js>(ctx: Ctx<'js>, args: Rest<Value<'js>>) -> rquickjs::Resul
                 .unwrap_or_else(|| format!("{:?}", &v)),
         )
     }
-    println!("{}", s.join(" "));
+    eprintln!("{}", s.join(" "));
     Ok(())
+}
+
+/// Read line from stdin (blocking)
+#[rquickjs::function]
+pub async fn readline<'js>(
+    _ctx: Ctx<'js>,
+    prompt: Opt<String>,
+) -> rquickjs::Result<Option<String>> {
+    if let Some(prompt) = prompt.0 {
+        print!("{}", prompt);
+        std::io::stdout().flush()?;
+    }
+    let mut line = String::new();
+    if std::io::stdin().lock().read_line(&mut line)? == 0 {
+        return Ok(None); // EOF
+    }
+    let n = line.trim_end_matches(['\n', '\r']).len();
+    line.truncate(n);
+    Ok(Some(line))
+}
+
+/// Read line from stdin (async)
+#[rquickjs::function]
+async fn readline_async(ctx: Ctx<'_>, prompt: Opt<String>) -> rquickjs::Result<Option<String>> {
+    let joined = tokio::task::spawn_blocking(move || -> std::io::Result<Option<String>> {
+        if let Some(p) = prompt.0 {
+            print!("{p}");
+            std::io::stdout().flush()?;
+        }
+        let mut line = String::new();
+        if std::io::stdin().lock().read_line(&mut line)? == 0 {
+            return Ok(None); // EOF
+        }
+        let n = line.trim_end_matches(['\n', '\r']).len();
+        line.truncate(n);
+        Ok(Some(line))
+    })
+    .await;
+
+    match joined {
+        Ok(Ok(line)) => Ok(line),
+        Ok(Err(e)) => Err(Exception::throw_message(&ctx, &e.to_string())),
+        Err(e) => Err(Exception::throw_message(&ctx, &format!("stdin task failed: {e}"))),
+    }
 }
 
 /// Print globals
@@ -62,7 +109,7 @@ pub fn print_json<'js>(ctx: Ctx<'js>, args: Rest<Value<'js>>) -> rquickjs::Resul
 fn globals<'js>(ctx: Ctx<'js>) -> rquickjs::Result<()> {
     let mut i = ctx.globals().props::<String, rquickjs::Value>();
     while let Some(Ok((k, v))) = i.next() {
-        println!("{} => {:?}", k, v);
+        eprintln!("{} => {:?}", k, v);
     }
     Ok(())
 }
