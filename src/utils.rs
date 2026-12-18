@@ -293,9 +293,13 @@ fn exit(code: Opt<i32>) -> () {
     std::process::exit(code.0.unwrap_or(0));
 }
 
+/// Sleep for `n` seconds (fractional values allowed, e.g. 0.005)
+/// JS: await __sleep(n)
 #[rquickjs::function]
-async fn sleep(n: u64) -> rquickjs::Result<()> {
-    tokio::time::sleep(Duration::from_secs(n)).await;
+async fn sleep(ctx: Ctx<'_>, n: f64) -> rquickjs::Result<()> {
+    let d = Duration::try_from_secs_f64(n)
+        .map_err(|e| Exception::throw_message(&ctx, &format!("__sleep({n}): {e}")))?;
+    tokio::time::sleep(d).await;
     Ok(())
 }
 
