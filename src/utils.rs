@@ -18,6 +18,7 @@ pub fn register_fns(ctx: &Ctx<'_>) -> anyhow::Result<()> {
     ctx.globals().set("__readline", js_readline)?;
     ctx.globals().set("__readline_async", js_readline_async)?;
     ctx.globals().set("__sleep", js_sleep)?;
+    ctx.globals().set("__exit", js_exit)?;
     ctx.globals().set("__globals", js_globals)?;
     ctx.globals().set("__to_buffer", js_to_buffer)?;
     ctx.globals().set("__to_utf8", js_to_utf8)?;
@@ -89,6 +90,10 @@ pub fn readline<'js>(
 }
 
 /// Read line from stdin (async)
+///
+/// Note: the blocking stdin read can't be cancelled, so a pending call keeps
+/// the runtime alive until a line (or EOF) arrives. Scripts that may finish
+/// while a read is outstanding should end with `__exit()`.
 #[rquickjs::function]
 async fn readline_async(ctx: Ctx<'_>, prompt: Opt<String>) -> rquickjs::Result<Option<String>> {
     let joined = tokio::task::spawn_blocking(move || -> std::io::Result<Option<String>> {
@@ -277,6 +282,15 @@ pub fn log_err<'js>(_ctx: Ctx<'js>, args: Rest<Value<'js>>) -> rquickjs::Result<
             .join(" ")
     );
     Ok(())
+}
+
+/// Terminate the process immediately (flushes stdout/stderr first).
+/// JS: __exit(code?) - default code 0
+#[rquickjs::function]
+fn exit(code: Opt<i32>) -> () {
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    std::process::exit(code.0.unwrap_or(0));
 }
 
 #[rquickjs::function]
